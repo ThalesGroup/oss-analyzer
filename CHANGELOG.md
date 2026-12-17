@@ -12,6 +12,29 @@ breaking change bumps the minor version).
 ## Unreleased
 
 
+## 0.4.3
+
+The local analysis runs without a clone, through uvx or pipx run. No
+input or setting to change: `@0.4` picks it up.
+
+### Added
+
+- The `oss-analyzer` command runs the local analysis without a clone,
+  installed on the fly by uvx or pipx run from the repository:
+  `oss-analyzer archive <archive|folder>` (`analyze-archive.sh`) and
+  `oss-analyzer sbom <sbom.cdx.json>` (`analyze-sbom.sh`), same options,
+  reports in `./security-reports`. The scripts also read the two settings
+  it passes them, `OSA_REPORTS_ROOT` (default output root) and
+  `OSA_PYTHON` (the Python interpreter).
+
+### Fixed
+
+- `analyze-archive.sh` and `analyze-sbom.sh` are executable right after a
+  clone: they were committed without the executable bit, so running them
+  directly, as documented, failed with "Permission denied". A unit
+  test now checks it.
+
+
 ## 0.4.2
 
 The component works on the Docker executor. No input or setting to

@@ -12,19 +12,15 @@ data/test/reports/
 data/test/*.zip
 data/test/*.tar.gz
 
-# Local machine Claude Code config — never to be shared as-is.
-# settings.json allowed Bash(*) with no restriction (full permission, no
-# confirmation, for anyone who clones this repo): never commit it as
-# is. Everyone keeps their own permissions locally.
-.claude/settings.json
-.claude/settings.local.json
-.claude/scheduled_tasks.lock
-
 # Python
 __pycache__/
 *.pyc
+.venv/
 
 # Editors / OS
 .vscode/
 .DS_Store
 Thumbs.db
+
+.cert/
+.grype-db/

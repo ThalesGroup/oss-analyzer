@@ -151,6 +151,14 @@ class VerdictTest(WorkDirTest):
         code, _ = self.run_main({}, "--expect", "grype,semgrep,licenses")
         self.assertEqual(code, 0)
 
+    def test_sbom_input_is_recorded_and_explained(self):
+        self.write_reports()
+        code, report = self.run_main({}, "--expect", "grype,licenses", "--analysis-input", "sbom")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["analysis_input"], "sbom")
+        markdown = (self.dir / "security-report.md").read_text(encoding="utf-8")
+        self.assertIn("Scope: existing CycloneDX SBOM", markdown)
+
     def test_unknown_scanner_name_is_rejected(self):
         with self.assertRaises(SystemExit) as ctx:
             self.run_main({}, "--expect", "grype,snyk")
@@ -314,7 +322,7 @@ JACKSON = "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.9.8"
 
 
 class LicenseComponentsTest(unittest.TestCase):
-    def test_only_components_not_allowed_are_kept(self):
+    def test_all_evaluated_license_components_are_kept(self):
         lic = {"components": [
             {"name": "a", "version": "1", "purl": "pkg:npm/a@1", "licenses": ["MIT"],
              "verdict": "allow", "exempted": False},
@@ -323,6 +331,7 @@ class LicenseComponentsTest(unittest.TestCase):
             {"name": "c", "version": "3", "purl": "pkg:npm/c@3", "licenses": ["AGPL-3.0-only"],
              "verdict": "deny", "exempted": False}]}
         self.assertEqual(agg.license_components(lic), [
+            {"name": "a", "version": "1", "purl": "pkg:npm/a@1", "licenses": ["MIT"], "verdict": "allow"},
             {"name": "b", "version": "2", "purl": "pkg:npm/b@2", "licenses": [], "verdict": "review"},
             {"name": "c", "version": "3", "purl": "pkg:npm/c@3", "licenses": ["AGPL-3.0-only"],
              "verdict": "deny"}])

@@ -118,11 +118,20 @@ Inputs, permissions and secrets: see
 ### Local analysis, without CI
 
 Analyze a received project archive (`.zip`, `.tar.gz`) or folder without
-setting up CI:
+setting up CI, nor even cloning this repository, with
+[uv](https://github.com/astral-sh/uv) or [pipx](https://github.com/pypa/pipx):
 
 ```bash
-security/scripts/analyze-archive.sh my-project.zip
+uvx --from git+https://github.com/ThalesGroup/oss-analyzer oss-analyzer archive my-project.zip
+pipx run --spec git+https://github.com/ThalesGroup/oss-analyzer oss-analyzer archive my-project.zip
 ```
+
+That's the latest release; add `@<version>` to the URL to pin one.
+`oss-analyzer sbom my-project.cdx.json` analyzes an existing CycloneDX
+SBOM instead. It needs bash (Git Bash on Windows), and
+[Docker](https://www.docker.com/) for the scanners that aren't installed
+natively. From a clone, the same scripts run directly:
+`security/scripts/analyze-archive.sh my-project.zip`.
 
 The report and an HTML dashboard land under
 `security-reports/<project-name>/` — see
@@ -273,6 +282,8 @@ with its migration in the [CHANGELOG](CHANGELOG.md).
 templates/analyze.yml                   # the `analyze` CI/CD component
 CHANGELOG.md                            # component versions, breaking changes first
 Dockerfile                              # oss-analyzer image: the scripts the component runs
+pyproject.toml                          # the `oss-analyzer` command's package (uvx, pipx run)
+oss_analyzer/cli.py                     # the `oss-analyzer` command: runs security/scripts/analyze-*.sh
 .gitlab-ci.yml                          # this project's pipeline: image, self-test, tests, release
 .github/workflows/security.yml          # same chain as a GitHub reusable workflow
 security/
@@ -335,6 +346,12 @@ them every day, none of it would be possible. Thank you.
   Europe: the [SPDX](https://spdx.dev/) headers of every file.
 - [Dependency-Track](https://github.com/DependencyTrack/dependency-track),
   by [OWASP](https://owasp.org/): continuous monitoring of the SBOM, when enabled.
+
+**Packaging**
+
+- [Hatchling](https://github.com/pypa/hatch), which builds the
+  `oss-analyzer` command's package, and [uv](https://github.com/astral-sh/uv)
+  and [pipx](https://github.com/pypa/pipx), which run it without a clone.
 
 **Standards and data**
 

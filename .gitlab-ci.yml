@@ -129,15 +129,44 @@ test:unit:
   script:
     - python -m unittest discover -s security/tests -v
 
+# ---------------------------------------------------------------------------
+# The `oss-analyzer` command (pyproject.toml), installed from this commit
+# the two ways the README gives, uvx and pipx run, then run on an invalid
+# SBOM: bash, the packaged script and the packaged Python, up to the input
+# validation (no scanner, no Docker). Needs the package index, for uv,
+# pipx and the build backend.
+# ---------------------------------------------------------------------------
+test:package:
+  stage: test
+  interruptible: true
+  image: docker.io/python:3.12
+  needs: []
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_COMMIT_TAG
+  script:
+    - pip install --quiet uv pipx
+    - uvx --from . oss-analyzer --version
+    - pipx run --spec . oss-analyzer --version
+    - echo '{not json' > /tmp/bad.cdx.json
+    - |
+      for run in "uvx --from ." "pipx run --spec ."; do
+        code=0
+        $run oss-analyzer sbom /tmp/bad.cdx.json || code=$?
+        if [ "$code" -ne 2 ]; then echo "$run: expected exit 2 (invalid SBOM), got $code" >&2; exit 1; fi
+      done
+
 
 # ---------------------------------------------------------------------------
 # Release: publishes a new version of the `analyze` component in the CI/CD
 # Catalog, on a semantic-versioning tag (0.1.0, 1.2.3 — no "v" prefix: the
 # catalog requires plain semver). Only once every test of this tag's
 # pipeline passed: the self-test (the gate passes on this clean
-# repository), the deterministic license test and the unit tests — each
-# one listed in `needs`, since a job not listed there doesn't hold the
-# release back.
+# repository), the deterministic license test, the unit tests and the
+# `oss-analyzer` command install — each one listed in `needs`, since a
+# job not listed there doesn't hold the release back.
 # image:build has pushed the image the component runs, tagged with this
 # commit's SHA (and with the version).
 # ---------------------------------------------------------------------------
@@ -149,6 +178,7 @@ release:
     - osa_report_aggregate
     - test:license-gate
     - test:unit
+    - test:package
   rules:
     - if: $CI_COMMIT_TAG =~ /^\d+\.\d+\.\d+$/
   script:

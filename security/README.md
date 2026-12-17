@@ -163,14 +163,31 @@ then update both places.
 security/scripts/analyze-archive.sh [--no-dashboard] [--no-project-dashboard] [--deep-licenses] <archive.zip|archive.tar.gz|folder> [output-folder]
 ```
 
+Without a clone, the `oss-analyzer` command (`pyproject.toml`) runs the
+same scripts, installed on the fly by [uv](https://github.com/astral-sh/uv)
+or [pipx](https://github.com/pypa/pipx) from the repository (the latest
+release; add `@<version>` to pin one):
+
+```bash
+uvx --from git+https://github.com/ThalesGroup/oss-analyzer oss-analyzer archive [options] <archive|folder> [output-folder]
+pipx run --spec git+https://github.com/ThalesGroup/oss-analyzer oss-analyzer sbom [options] <sbom.cdx.json> [output-folder]
+```
+
+`oss-analyzer archive` is `analyze-archive.sh`, `oss-analyzer sbom` is
+`analyze-sbom.sh`, with the same options and two differences: the default
+output root is `./security-reports` in the current folder, and the scripts
+use the command's own Python (which has [PyYAML](https://github.com/yaml/pyyaml)). The
+command sets them through `OSA_REPORTS_ROOT` and `OSA_PYTHON`, which the
+scripts also read when run directly. On Windows it runs them with Git Bash.
+
 - Accepts a `.zip`, `.tar.gz`/`.tgz`, `.tar` or an extracted folder.
 - Uses each tool natively if installed, otherwise its [Docker](https://www.docker.com/) image.
   Only [Syft](https://github.com/anchore/syft) is mandatory (no SBOM, no analysis).
 - Writes `security-report.md/.json`, `licenses.md/.json`, `coverage.json`
   and each tool's raw output to
   `security-reports/<project>/<timestamp>/` (default root:
-  `<repo-root>/security-reports`, wherever you run it from). Runs are
-  never overwritten.
+  `$OSA_REPORTS_ROOT`, else `<repo-root>/security-reports`, wherever you
+  run it from). Runs are never overwritten.
 - Regenerates two dashboards: `<project>/dashboard-<project>.html`
   (this project only — the one to hand to a project team) and
   `dashboard.html` (all projects, with trend over runs).
@@ -207,6 +224,46 @@ To regenerate a dashboard by hand (plain Python, any shell):
 
 ```bash
 python security/scripts/generate_dashboard.py --reports-root security-reports [--output ...] [--project <name>]
+```
+
+### Analyzing an existing CycloneDX SBOM
+
+```bash
+security/scripts/analyze-sbom.sh [--no-dashboard] [--no-project-dashboard] <sbom.cdx.json> [output-folder]
+```
+
+This produces the same consolidated report and dashboard layout as an archive
+analysis, but its scope is deliberately narrower: Grype checks dependency
+vulnerabilities and the license gate evaluates declared licenses. Source-based
+checks (OSV source manifests, Semgrep, Gitleaks, Trivy IaC/image and REUSE)
+are listed as out of scope in the report and dashboard and do not block it.
+Grype and the license gate remain required.
+
+When a network proxy requires a private CA to download Grype's vulnerability
+database, provide a readable PEM file with `GRYPE_DB_CA_CERT`. The Docker
+fallback mounts it read-only for that invocation; no certificate is required
+otherwise:
+
+```bash
+GRYPE_DB_CA_CERT=.cert/company-ca.pem security/scripts/analyze-sbom.sh sbom.cdx.json
+```
+
+To reuse Grype's downloaded vulnerability database between Docker runs, set
+`GRYPE_DB_CACHE_DIR` to a local directory. The directory is created if needed
+and is ignored by this repository when using `.grype-db`:
+
+```bash
+GRYPE_DB_CACHE_DIR=.grype-db \
+  GRYPE_DB_CA_CERT=.cert/company-ca.pem \
+  security/scripts/analyze-sbom.sh sbom.cdx.json
+```
+
+The binary-version check is independent of the database download and uses the
+container's system trust store. If a proxy prevents it, disable only that check:
+
+```bash
+GRYPE_DB_CA_CERT=.cert/company-ca.pem GRYPE_CHECK_FOR_APP_UPDATE=false \
+  security/scripts/analyze-sbom.sh sbom.cdx.json
 ```
 
 ### In a Merge Request (CI usage)

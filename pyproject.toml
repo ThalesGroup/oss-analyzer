@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 THALES
+#
+# SPDX-License-Identifier: MIT
+
+# The `oss-analyzer` command (oss_analyzer/cli.py): the local analysis
+# scripts, runnable without a clone straight from the repository:
+#   uvx --from git+https://github.com/ThalesGroup/oss-analyzer oss-analyzer archive my-project.zip
+#   pipx run --spec git+https://github.com/ThalesGroup/oss-analyzer oss-analyzer archive my-project.zip
+# Not published to a package index. The wheel carries security/scripts/ and
+# the default settings under oss_analyzer/security/, the layout the scripts
+# expect (settings one folder above them).
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "oss-analyzer"
+# The latest released version: bumped with the CHANGELOG heading at each
+# release (security/tests/test_package.py checks they match).
+version = "0.4.3"
+description = "Open Source code analysis suite (vulnerabilities, secrets, licenses) driven by a single versioned policy"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+# Same pin as security/scripts/requirements.txt.
+dependencies = ["PyYAML==6.0.3"]
+
+[project.scripts]
+oss-analyzer = "oss_analyzer.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/ThalesGroup/oss-analyzer"
+
+[tool.hatch.build.targets.wheel]
+packages = ["oss_analyzer"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"security/scripts" = "oss_analyzer/security/scripts"
+"security/policy-global.yml" = "oss_analyzer/security/policy-global.yml"
+"security/policy-licenses.yml" = "oss_analyzer/security/policy-licenses.yml"
+"security/policy-semgrep.yml" = "oss_analyzer/security/policy-semgrep.yml"
+"security/policy-gitleaks.toml" = "oss_analyzer/security/policy-gitleaks.toml"
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "oss_analyzer/",
+  "security/scripts/",
+  "security/policy-global.yml",
+  "security/policy-licenses.yml",
+  "security/policy-semgrep.yml",
+  "security/policy-gitleaks.toml",
+  "LICENSE",
+  "README.md",
+]

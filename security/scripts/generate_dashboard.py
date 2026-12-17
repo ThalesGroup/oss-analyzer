@@ -214,10 +214,12 @@ def build_html(all_runs: list[dict[str, Any]], reports_root: Path, default_proje
             "by_severity": r["data"].get("by_severity", {}),
             "by_category": r["data"].get("by_category", {}),
             "licenses": r["data"].get("licenses", {}),
-            # Components not allowed (review/deny), for the Licenses tab;
+            # Components evaluated by the license gate, for the Licenses tab;
             # None in a report written before they were kept.
             "license_components": r["data"].get("license_components"),
             "findings": r["data"].get("findings", []),
+            "analysis_input": r["data"].get("analysis_input"),
+            "coverage_gaps": r["data"].get("coverage_gaps") or [],
         }
         for r in all_runs
     }
@@ -331,6 +333,27 @@ h1 {{ font-size: 1.5rem; margin: 0 0 4px; }}
 .stat-critical .stat-value {{ color: var(--status-critical); }}
 .stat-good .stat-value {{ color: var(--status-good); }}
 .stat-warning .stat-value {{ color: color-mix(in srgb, var(--status-warning) 70%, black); }}
+.analysis-coverage {{ background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; margin: 0 0 16px; padding: 16px; }}
+.analysis-coverage-header {{ align-items: baseline; display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; }}
+.analysis-coverage h3 {{ font-size: 1rem; margin: 0; }}
+.analysis-coverage-summary {{ color: var(--text-secondary); font-size: 0.85rem; margin: 4px 0 12px; }}
+.coverage-legend {{ color: var(--text-muted); display: flex; flex-wrap: wrap; font-size: 0.78rem; gap: 10px; }}
+.coverage-legend-item {{ align-items: center; display: inline-flex; gap: 5px; }}
+.coverage-steps {{ display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); }}
+.coverage-step {{ align-items: center; background: var(--page); border: 1px solid var(--border); border-radius: 6px; display: flex; font-size: 0.85rem; gap: 8px; min-height: 42px; padding: 8px 10px; }}
+.coverage-dot {{ border-radius: 50%; flex: 0 0 10px; height: 10px; width: 10px; }}
+.coverage-dot[data-tooltip] {{ cursor: help; position: relative; }}
+.coverage-dot[data-tooltip]::after {{
+  background: var(--text-primary); border-radius: 5px; color: var(--surface-1); content: attr(data-tooltip);
+  font-size: 0.78rem; font-weight: 400; left: 50%; line-height: 1.35; max-width: 280px;
+  opacity: 0; padding: 7px 9px; pointer-events: none; position: absolute; top: calc(100% + 8px);
+  transform: translateX(-50%); transition: opacity 120ms ease; visibility: hidden; width: max-content; z-index: 2;
+}}
+.coverage-dot[data-tooltip]:hover::after, .coverage-dot[data-tooltip]:focus::after {{ opacity: 1; visibility: visible; }}
+.coverage-passed {{ background: var(--status-good); }}
+.coverage-failed {{ background: var(--status-critical); }}
+.coverage-na {{ background: var(--text-muted); }}
+.sr-only {{ clip: rect(0, 0, 0, 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }}
 .grid {{
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
@@ -346,6 +369,7 @@ h1 {{ font-size: 1.5rem; margin: 0 0 4px; }}
 .chart h3 {{ margin: 0 0 4px; font-size: 1rem; }}
 .chart-subtitle {{ color: var(--text-muted); font-size: 0.8rem; margin: 0 0 8px; }}
 .chart-empty {{ color: var(--text-muted); padding: 16px; font-size: 0.9rem; }}
+.chart-empty-text {{ fill: var(--text-muted); font-size: 0.9rem; }}
 .chart-svg {{ width: 100%; height: auto; overflow: visible; }}
 .bar-label {{ fill: var(--text-secondary); font-size: 12px; }}
 .bar-track {{ fill: var(--grid); rx: 4; }}
@@ -510,8 +534,20 @@ footer {{ margin-top: 32px; color: var(--text-muted); font-size: 0.8rem; }}
   <section id="project-view" hidden>
     <button type="button" id="back-to-portfolio" class="back-link">← All projects</button>
     <p class="meta" id="run-meta"></p>
-
     <section class="kpi-row" id="kpi-row"></section>
+
+    <section class="analysis-coverage" id="analysis-coverage">
+      <div class="analysis-coverage-header">
+        <h3>Analysis coverage</h3>
+        <div class="coverage-legend" aria-label="Coverage status legend">
+          <span class="coverage-legend-item"><span class="coverage-dot coverage-passed"></span>Passed</span>
+          <span class="coverage-legend-item"><span class="coverage-dot coverage-failed"></span>Failed</span>
+          <span class="coverage-legend-item"><span class="coverage-dot coverage-na"></span>N/A</span>
+        </div>
+      </div>
+      <p class="analysis-coverage-summary" id="analysis-coverage-summary"></p>
+      <div class="coverage-steps" id="coverage-steps" role="list"></div>
+    </section>
 
     <section class="grid">
       <div class="chart" id="chart-severity"><h3>Findings by severity</h3><p class="chart-subtitle">Click a bar for details</p><svg class="chart-svg" role="img" aria-label="Findings by severity"></svg></div>
@@ -580,12 +616,12 @@ footer {{ margin-top: 32px; color: var(--text-muted); font-size: 0.8rem; }}
   // Shorter than CATEGORY_LABELS: they sit side by side above the table.
   var TAB_LABELS = {{ all: "ALL", vuln: "Dependencies SCA", sast: "Code SAST", secret: "Secrets",
                      iac: "Infra IaC", license_header: "Headers", licenses: "Licenses" }};
-  // A component the license gate didn't allow, by what to do about it:
-  // a denied license, a known license to review, or no license found at all
-  // (the policy's `unknown` verdict: find the license, not a legal call).
-  var LICENSE_KINDS = ["deny", "review", "none"];
-  var LICENSE_KIND_LABELS = {{ deny: "Denied", review: "License to review", none: "No license found" }};
-  var LICENSE_KIND_ROLES = {{ deny: "critical", review: "warning", none: "serious" }};
+  // License table categories: allowed, denied, known licenses to review, or
+  // no license found at all (the policy's `unknown` verdict: find the
+  // license, not a legal call).
+  var LICENSE_KINDS = ["deny", "review", "none", "allow"];
+  var LICENSE_KIND_LABELS = {{ allow: "Allowed", deny: "Denied", review: "License to review", none: "No license found" }};
+  var LICENSE_KIND_ROLES = {{ allow: "good", deny: "critical", review: "warning", none: "serious" }};
   // Fix availability of the dependency findings (Fix availability chart).
   var FIX_KINDS = ["blocking", "other", "none"];
   var FIX_LABELS = {{ blocking: "Fixable, blocking", other: "Fixable, not blocking", none: "No fix yet" }};
@@ -624,6 +660,25 @@ footer {{ margin-top: 32px; color: var(--text-muted); font-size: 0.8rem; }}
   var pageMeta = document.getElementById("page-meta");
   var runHistorySection = document.getElementById("run-history-section");
   var runHistoryBody = document.getElementById("run-history-body");
+  var analysisCoverageSummary = document.getElementById("analysis-coverage-summary");
+  var coverageSteps = document.getElementById("coverage-steps");
+  var ANALYSIS_STEPS = [
+    {{ label: "SBOM inventory", gaps: [], inputProvided: true }},
+    {{ label: "Dependency vulnerabilities (Grype)", gaps: ["grype"] }},
+    {{ label: "Dependency manifests (OSV-Scanner)", gaps: ["osv-scanner"],
+       sbomNa: "not applicable: an existing SBOM has no source manifests to scan." }},
+    {{ label: "Source code (Semgrep)", gaps: ["semgrep"],
+       sbomNa: "not applicable: source code was not provided." }},
+    {{ label: "Secrets (Gitleaks)", gaps: ["gitleaks"],
+       sbomNa: "not applicable: source code and Git history were not provided." }},
+    {{ label: "Infrastructure as code (Trivy)", gaps: ["trivy-iac"],
+       sbomNa: "not applicable: infrastructure source files were not provided." }},
+    {{ label: "Container image (Trivy)", gaps: ["trivy-image"],
+       sbomNa: "not applicable: no container image was provided." }},
+    {{ label: "License headers (REUSE)", gaps: ["reuse"],
+       sbomNa: "not applicable: source files were not provided." }},
+    {{ label: "License policy", gaps: ["licenses", "license-gate"] }}
+  ];
 
   function sevDot(sev) {{
     return '<span class="sev-dot sev-' + sev + '"></span>';
@@ -643,13 +698,59 @@ footer {{ margin-top: 32px; color: var(--text-muted); font-size: 0.8rem; }}
       '<div class="stat-label">' + escText(label) + '</div></div>';
   }}
 
+  function coverageGap(run, step) {{
+    var gaps = run.coverage_gaps || [];
+    for (var i = 0; i < gaps.length; i++) {{
+      if (step.gaps.indexOf(gaps[i].tool) !== -1) return gaps[i];
+    }}
+    return null;
+  }}
+
+  function coverageStatus(run, step) {{
+    var gap = coverageGap(run, step);
+    if (run.analysis_input === "sbom" && step.inputProvided) {{
+      return {{ state: "passed", detail: "The supplied CycloneDX SBOM was accepted as the analysis input." }};
+    }}
+    if (run.analysis_input === "sbom" && step.sbomNa) {{
+      return {{ state: "na", detail: gap ? gap.reason : step.sbomNa }};
+    }}
+    if (gap) {{
+      if ((gap.reason || "").indexOf("not applicable:") === 0) {{
+        return {{ state: "na", detail: gap.reason }};
+      }}
+      return {{ state: "failed", detail: gap.reason || "The control did not produce a usable report." }};
+    }}
+    return {{ state: "passed", detail: "The control completed without a coverage gap." }};
+  }}
+
+  function renderCoverage(run) {{
+    var sbomInput = run.analysis_input === "sbom";
+    analysisCoverageSummary.textContent = sbomInput
+      ? "Existing CycloneDX SBOM: dependency vulnerabilities and licenses were assessed."
+      : "Complete analysis coverage for this run.";
+    coverageSteps.innerHTML = ANALYSIS_STEPS.map(function (step) {{
+      var status = coverageStatus(run, step);
+      var stateLabel = status.state === "na" ? "N/A" :
+        status.state.charAt(0).toUpperCase() + status.state.slice(1);
+      var tooltip = stateLabel + ": " + status.detail;
+      return '<div class="coverage-step" role="listitem">' +
+        '<span class="coverage-dot coverage-' + status.state + '" data-tooltip="' +
+        escText(tooltip) + '" title="' + escText(tooltip) + '" tabindex="0" role="img" aria-label="' +
+        escText(tooltip) + '"></span><span>' + escText(step.label) + '</span>' +
+        '<span class="sr-only">' + escText(stateLabel) + '</span></div>';
+    }}).join("");
+  }}
+
   // --- Bar chart (severity / category / licenses / fix) -----------------
   // items: [{{label, value, role, filterVal}}, ...]. filterKey "" disables
   // click-to-filter for that chart (licenses of a report without the list
   // of components: only the hover tooltip carries the number there).
   function renderBarChart(svgEl, items, filterKey) {{
     if (!items.length) {{
-      svgEl.outerHTML = '<div class="chart-empty">No data</div>';
+      // Keep the SVG node: the dashboard reuses it when the next selected
+      // run has data, while replacing it would break that later render.
+      svgEl.setAttribute("viewBox", "0 0 360 44");
+      svgEl.innerHTML = '<text x="0" y="26" class="chart-empty-text">No data</text>';
       return;
     }}
     var maxVal = items.reduce(function (m, it) {{ return Math.max(m, it.value); }}, 0) || 1;
@@ -989,12 +1090,13 @@ footer {{ margin-top: 32px; color: var(--text-muted); font-size: 0.8rem; }}
   }}
 
   function licenseKind(c) {{
+    if (c.verdict === "allow") return "allow";
     if (c.verdict === "deny") return "deny";
     return (c.licenses || []).length ? "review" : "none";
   }}
 
-  // The current run's components not allowed, denied first, then by name;
-  // null for a report written before they were kept.
+  // The current run's components evaluated by the license gate, denied first,
+  // then by name; null for a report written before they were kept.
   function licenseRows() {{
     var run = RUNS[CURRENT_RUN];
     if (!run || !run.license_components) return null;
@@ -1032,7 +1134,7 @@ footer {{ margin-top: 32px; color: var(--text-muted); font-size: 0.8rem; }}
         renderTabs(all);
         renderLicenseTable(rows);
         findingsTitle.textContent = "License components (" + rows.length + ")";
-        findingsTitle.title = "Components whose license the gate didn't allow, denied first. " +
+        findingsTitle.title = "Components evaluated by the license gate, denied first. " +
           "Every component and its verdict: licenses.md.";
         findingsSubtitle.hidden = !currentFilter;
         findingsSubtitle.textContent = currentFilter ? "Filtered by " + currentFilter.label + "." : "";
@@ -1113,6 +1215,7 @@ footer {{ margin-top: 32px; color: var(--text-muted); font-size: 0.8rem; }}
     runMeta.textContent = (projectRuns.length > 1 ? "Run: " : "Latest run: ") +
       (run.timestamp || "—") + " — " + (run.failed ? "Failed" : "Passed") +
       " (" + run.blocking + " blocking) · " + projectRuns.length + " run(s) for this project";
+    renderCoverage(run);
 
     var totalFindings = Object.keys(run.by_severity || {{}}).reduce(
       function (sum, k) {{ return sum + run.by_severity[k]; }}, 0);
@@ -1150,12 +1253,11 @@ footer {{ margin-top: 32px; color: var(--text-muted); font-size: 0.8rem; }}
     var licItems;
     if (licRows) {{
       // Review split by what to do: a license to review, or none found.
-      var kinds = {{ deny: 0, review: 0, none: 0 }};
+      var kinds = {{ allow: 0, deny: 0, review: 0, none: 0 }};
       licRows.forEach(function (c) {{ kinds[licenseKind(c)]++; }});
-      licItems = (lic.allow ? [{{ label: LICENSE_LABELS.allow, value: lic.allow, role: LICENSE_ROLES.allow, filterVal: "" }}] : [])
-        .concat(["review", "none", "deny"].filter(function (k) {{ return kinds[k]; }}).map(function (k) {{
+      licItems = ["allow", "review", "none", "deny"].filter(function (k) {{ return kinds[k]; }}).map(function (k) {{
           return {{ label: LICENSE_KIND_LABELS[k], value: kinds[k], role: LICENSE_KIND_ROLES[k], filterVal: k }};
-        }}));
+        }});
     }} else {{
       licItems = ["allow", "review", "deny"].filter(function (k) {{ return lic[k]; }})
         .map(function (k) {{ return {{ label: LICENSE_LABELS[k], value: lic[k], role: LICENSE_ROLES[k], filterVal: k }}; }});
@@ -1182,6 +1284,8 @@ footer {{ margin-top: 32px; color: var(--text-muted); font-size: 0.8rem; }}
       trendChart.hidden = true;
     }}
 
+    // A run or project switch starts from the complete findings view.
+    currentTab = "all";
     clearFilter();
 
     if (projectRuns.length > 1) {{

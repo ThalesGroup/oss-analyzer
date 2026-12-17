@@ -81,14 +81,16 @@ done
 REPO_ROOT="$(cd "$SECURITY_DIR/.." && pwd)"
 
 INPUT="${1:-}"
-# Defaults to <repo-root>/security-reports — independent of the directory
-# the script is launched from. Without this, two runs launched from
-# different current folders would land in separate trees and the
-# dashboard's history/trend would end up scattered with no warning.
-REPORTS_ROOT="${2:-$REPO_ROOT/security-reports}"
+# Defaults to $OSA_REPORTS_ROOT, else <repo-root>/security-reports —
+# independent of the directory the script is launched from. Without this,
+# two runs launched from different current folders would land in separate
+# trees and the dashboard's history/trend would end up scattered with no
+# warning. The `oss-analyzer` command sets OSA_REPORTS_ROOT: installed, the
+# "repository root" is its package folder.
+REPORTS_ROOT="${2:-${OSA_REPORTS_ROOT:-$REPO_ROOT/security-reports}}"
 
 if [ -z "$INPUT" ]; then
-  echo "Usage: $0 [--no-dashboard] [--no-project-dashboard] [--deep-licenses] <archive.zip|archive.tar.gz|folder> [reports-root-folder]" >&2
+  echo "Usage: ${OSA_PROG:-$0} [--no-dashboard] [--no-project-dashboard] [--deep-licenses] <archive.zip|archive.tar.gz|folder> [reports-root-folder]" >&2
   exit 2
 fi
 if [ ! -e "$INPUT" ]; then
@@ -109,8 +111,12 @@ have() {
 }
 
 # Resolves the available Python interpreter once, reused everywhere.
-PY=""
-if have python3; then PY=python3; elif have python; then PY=python; fi
+# OSA_PYTHON wins: the `oss-analyzer` command points it at its own
+# interpreter, the one that has PyYAML.
+PY="${OSA_PYTHON:-}"
+if [ -z "$PY" ]; then
+  if have python3; then PY=python3; elif have python; then PY=python; fi
+fi
 
 # --- Timestamped output folder: <root>/<project-name>/<YYYYMMDD-HHMMSS>/ --
 project_name="$(basename "$INPUT")"

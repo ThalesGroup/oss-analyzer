@@ -5,7 +5,9 @@
 # oss-analyzer's own tests, on every pull request and on main: the unit
 # tests of security/tests, and the license test (the license gate on a
 # fixture SBOM, whose verdicts must match the expected ones). The same
-# checks as the GitLab pipeline's test:unit and test:license-gate jobs.
+# checks as the GitLab pipeline's test:unit, test:package and
+# test:license-gate jobs. The oss-analyzer command step installs this
+# checkout with uvx and pipx run, as the README shows.
 # The analysis of this repository itself is security-caller.yml.
 name: Tests
 
@@ -28,6 +30,19 @@ jobs:
         run: pip install -r security/scripts/requirements.txt
       - name: Unit tests
         run: python -m unittest discover -s security/tests -v
+      - name: oss-analyzer command (uvx, pipx run)
+        run: |
+          pip install uv pipx
+          echo '{not json' > "$RUNNER_TEMP/bad.cdx.json"
+          for run in "uvx --from ." "pipx run --spec ."; do
+            $run oss-analyzer --version
+            code=0
+            $run oss-analyzer sbom "$RUNNER_TEMP/bad.cdx.json" || code=$?
+            if [ "$code" -ne 2 ]; then
+              echo "::error::$run: expected exit 2 (invalid SBOM), got $code"
+              exit 1
+            fi
+          done
       - name: License test
         run: |
           run_gate() {  # <output dir>

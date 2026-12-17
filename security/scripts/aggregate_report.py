@@ -165,12 +165,12 @@ def license_violations(lic: dict, lic_pol: dict) -> list[str]:
 
 
 def license_components(lic: dict) -> list[dict]:
-    """The components whose license the gate didn't allow (verdict review or
-    deny; an exempted one is already allow), for the dashboard's Licenses
-    tab: name, version, purl, licenses found (empty: none) and verdict."""
+    """All components evaluated by the license gate, for the dashboard's
+    Licenses tab: name, version, purl, licenses found (empty: none) and
+    verdict. An exempted component's verdict is already ``allow``."""
     keep = ("name", "version", "purl", "licenses", "verdict")
     return [{k: c.get(k) for k in keep} for c in lic.get("components", []) or []
-            if isinstance(c, dict) and c.get("verdict") in ("review", "deny")]
+            if isinstance(c, dict) and c.get("verdict") in ("allow", "review", "deny")]
 
 
 def load_baseline(path: Path | None) -> dict | None:
@@ -624,6 +624,8 @@ def main() -> int:
                          "(--gate-scope new). Missing or unreadable: full gate.")
     ap.add_argument("--baseline-ref", default="the target branch",
                     help="Name of the baseline's branch, for the report.")
+    ap.add_argument("--analysis-input", choices=("sbom",), default=None,
+                    help="Input type when analysis was performed from a pre-existing SBOM.")
     args = ap.parse_args()
     expected = [t.strip() for t in args.expect.split(",") if t.strip()]
     unknown = [t for t in expected if t not in EXPECTED_REPORTS]
@@ -777,6 +779,9 @@ def main() -> int:
     failed = bool(blocking) or lic_failed or bool(coverage_blocking)
 
     md = ["# Security report", ""]
+    if args.analysis_input == "sbom":
+        md += ["> ℹ️ **Scope: existing CycloneDX SBOM.** Dependency vulnerabilities and "
+               "licenses were assessed; source, secret, IaC, image and REUSE checks are out of scope.", ""]
     if audited:
         md += [f"> ⚠️ **Audit mode** for: {', '.join(audited)}. Findings that would "
                "block in enforce mode are reported below but don't fail the pipeline.", ""]
@@ -889,9 +894,8 @@ def main() -> int:
 
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "security-report.md").write_text(report, encoding="utf-8")
-    (out_dir / "security-report.json").write_text(json.dumps(
-        {"failed": failed, "blocking": len(blocking),
-         "would_block": len(would_block) + (1 if lic_would_fail else 0),
+    report_data = {"failed": failed, "blocking": len(blocking),
+          "would_block": len(would_block) + (1 if lic_would_fail else 0),
          "audit": audited,
          "gate_scope": {"scope": args.gate_scope, "state": scope_state,
                         "baseline_ref": args.baseline_ref
@@ -907,8 +911,11 @@ def main() -> int:
                             if reuse_data else None,
          "coverage_gaps": gaps if (coverage is not None or expected) else None,
          "coverage_blocking": len(coverage_blocking),
-         "findings": findings},
-        indent=2, ensure_ascii=False), encoding="utf-8")
+          "findings": findings}
+    if args.analysis_input:
+        report_data["analysis_input"] = args.analysis_input
+    (out_dir / "security-report.json").write_text(
+        json.dumps(report_data, indent=2, ensure_ascii=False), encoding="utf-8")
 
     print(report)
     if failed:
