@@ -30,11 +30,14 @@ jobs:
         run: pip install -r security/scripts/requirements.txt
       - name: Unit tests
         run: python -m unittest discover -s security/tests -v
+      # pipx run --no-cache: a fresh environment each time. pipx refuses to
+      # reuse a cached one whose Python others can write to, as setup-python's
+      # under /opt on GitHub's runners ("cannot trust the Python interpreter").
       - name: oss-analyzer command (uvx, pipx run)
         run: |
           pip install uv pipx
           echo '{not json' > "$RUNNER_TEMP/bad.cdx.json"
-          for run in "uvx --from ." "pipx run --spec ."; do
+          for run in "uvx --from ." "pipx run --no-cache --spec ."; do
             $run oss-analyzer --version
             code=0
             $run oss-analyzer sbom "$RUNNER_TEMP/bad.cdx.json" || code=$?

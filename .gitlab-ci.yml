@@ -149,10 +149,12 @@ test:package:
   script:
     - pip install --quiet uv pipx
     - uvx --from . oss-analyzer --version
-    - pipx run --spec . oss-analyzer --version
+    # --no-cache: a fresh environment each time, as the public tests workflow
+    # needs (pipx won't reuse a cached one whose Python others can write to).
+    - pipx run --no-cache --spec . oss-analyzer --version
     - echo '{not json' > /tmp/bad.cdx.json
     - |
-      for run in "uvx --from ." "pipx run --spec ."; do
+      for run in "uvx --from ." "pipx run --no-cache --spec ."; do
         code=0
         $run oss-analyzer sbom /tmp/bad.cdx.json || code=$?
         if [ "$code" -ne 2 ]; then echo "$run: expected exit 2 (invalid SBOM), got $code" >&2; exit 1; fi
